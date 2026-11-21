@@ -216,6 +216,7 @@ ssh <host> 'mstflint -i <img.bin> q'    # look at the `Base GUID:` line
 | Op | Command |
 |---|---|
 | Identify | `mstflint -d <BDF> q` |
+| Identify (full query) | `mstflint -d <BDF> q full` |
 | Logical dump (image — backup/rollback) | `mstflint -d <BDF> ri <file.bin>` |
 | Raw dump (size per flash-size table) | `mstflint -d <BDF> rb <0x_start> <0x_len> <file.raw>` |
 | Config dump | `mstflint -d <BDF> dc > <file.ini>` |
