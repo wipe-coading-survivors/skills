@@ -1,6 +1,6 @@
 ---
 name: mellanox-fw-build
-description: Use when building or customizing Mellanox ConnectX firmware images offline — patching ini/config sections of a base .bin, adding a build identifier to 0x30 DBG_FW_INI, embedding GUID/MAC into an image before a burn, recomputing the 0xA0 digest (mlxfwutil.py sign / sign --check) before a plain burn, building self-signed secure-fw images (own key vault 0xA4 + RSA-4096 SignForFwUpdate), or running offline image verify gates (mlxfwutil.py, mstflint -i verify).
+description: Use when building or customizing Mellanox ConnectX firmware images offline — patching ini/config sections of a base .bin, adding a build identifier to 0x30 DBG_FW_INI, actualizing 0x30 ini values when binary config params change (PCIe gen, port speeds, EN/IB), embedding GUID/MAC into an image before a burn, recomputing the 0xA0 digest (mlxfwutil.py sign / sign --check) before a plain burn, building self-signed secure-fw images (own key vault 0xA4 + RSA-4096 SignForFwUpdate), or running offline image verify gates (mlxfwutil.py, mstflint -i verify).
 ---
 
 # Mellanox custom FW build (offline, before any burn)
@@ -61,6 +61,30 @@ Checks:
 - After injection verify: round-trip extract == the edited ini text;
   `mlxfwutil.py verify` PASS (includes the burn-order check); 0xA0 fresh
   (autosign already recomputed it on relocation — `sign --check` rc 0).
+
+## Rule 2a — actualize ini values for every modified mirrored param
+
+The 0x30 ini is a TEXT SHADOW of the config: the live values are the
+binary sections (0x08/0x09/0x11/0x12), and `dc` NEVER decodes them — it
+only unzips the stored text (mlxini
+docs/550-poc/100-mlxfwutil/010-ini-mapping.md §4–5: the key→binary
+mapping lives in the .mlx package, no reverse live mapping exists).
+Therefore, beyond the build-ID comment (Rule 1), the ini edit MUST also
+actualize the value of EVERY parameter the build modifies that exists
+as a key=value line in the ini text — e.g. PCIe gen (Gen4 fields in
+0x08/0x09/0x11), port speeds, VPI port type EN/IB. Left stale, `dc` on
+the card keeps reporting the OLD configuration — it lies about the
+custom image. Precedents of params actually modified in binary
+sections: docs/850-howto/120-field-merge.md §3.3 (Gen4 fields +
+VPI def-ETH port config).
+
+- Same ini edit pass as the build-ID comment: extract → edit values →
+  inject → round-trip check (Rule 2 checks cover it).
+- Diff gate: the changed key=value lines appear in the section diff
+  (Rule 4 item 4) alongside the binary-section changes.
+- A param NOT mirrored in the ini text (no matching key) needs no ini
+  edit — only the mirrored ones, per the mapping table of the target
+  chip family.
 
 ## Rule 3 — Embed GUID/MAC before burn (FNP risk)
 
@@ -168,7 +192,8 @@ Build steps (ORDER MATTERS — the 0xA4 vault is inside the signed data):
 2. Backup `ri` (mellanox-flash-ops) — known-good in reach.
 3. Pick a base image: same chip / PSID family (docs/850-howto/100 §3, §11).
 4. Extract the ini from the base (0x30).
-5. Edit the config; add the build-ID comment (Rule 1); if over budget,
+5. Edit the config; add the build-ID comment (Rule 1); actualize the
+   ini values of every modified mirrored param (Rule 2a); if over budget,
    inject with `--repack-force` — relocation is gated-safe (Rule 2);
    trimming `;;` comments is optional for a minimal diff.
 6. Inject; run the Rule-2 checks (round-trip, verify PASS, 0xA0 fresh).
@@ -186,6 +211,10 @@ Build steps (ORDER MATTERS — the 0xA4 vault is inside the signed data):
 ## Common mistakes
 
 - `#` comment syntax — the ini uses `;`.
+- Modifying binary config params (PCIe gen, speeds, EN/IB) without
+  updating the mirrored key=value lines in 0x30 — `dc` on the card
+  reports the OLD config; the text shadow is never regenerated from
+  the binary (Rule 2a).
 - `--unsafe-relocation` in a production build — legacy reproducer of the
   burn-order bug class; bypasses the pre-write gate.
 - "The text did not change, so the size did not change" — zlib drift.
