@@ -1,6 +1,6 @@
 ---
 name: mellanox-flash-ops
-description: Use when running mstflint flash operations (ri/rb dumps, dc, q, burn, activating the new FW after burn via mstfwreset) on Mellanox/ConnectX cards over ssh — long-running flash ops, "Flash semaphore" errors, flint_oem write-protect, hosts without mst service (root-mellanox, root-bazzite), burn mode selection for modified images (plain burn vs --no_fw_ctrl, "The Digest in the signature is wrong" MCC 0x2, pre-burn digest check, --nofs/-ocr legacy).
+description: Use when running mstflint flash operations (ri/rb dumps, dc, q, burn, activating the new FW after burn via mstfwreset) on Mellanox/ConnectX cards over ssh — long-running flash ops, "Flash semaphore" errors, Flash0.WriteProtected via mstflint hw query/set (oem build), hosts without mst service (root-mellanox, root-bazzite), burn mode selection for modified images (plain burn vs --no_fw_ctrl, "The Digest in the signature is wrong" MCC 0x2, pre-burn digest check, --nofs/-ocr legacy).
 ---
 
 # Mellanox flash ops (mstflint over ssh)
@@ -15,11 +15,23 @@ GUID embed) is a separate skill: mellanox-fw-build.
 - Tools are symlinks in `/usr/local/bin` (mstflint, mstconfig, mstfwreset,
   ibstat, …) → AppImage `/usr/local/share/mlxini-mstflint/`; version varies
   per host — check `mstflint --version`.
-- `flint_oem`/`flint` live ONLY in a toolbox container (usually `t-mlxflint`;
-  check `toolbox list`): `ssh <host> 'toolbox run -c <c> flint_oem -d <BDF> …'`.
-  Sole use case — the `Flash0.WriteProtected` flag:
-  `flint_oem -d <BDF> -ocr hw query` /
-  `flint_oem -d <BDF> -ocr hw set Flash0.WriteProtected=Disabled`.
+- `Flash0.WriteProtected` (write-protect lives in the SPI-NOR SR1/SR2
+  BP/TB bits — survives reboot/replug; `hw` is device-only, no
+  image-level form): the deployed mstflint is the **oem (non-EXTERNAL)
+  build** — query/set directly with mstflint, NO flint_oem container
+  (live-proven: `hw query` rc=0 on FNP CX-5, 2026-11-22; `hw set`
+  registered since the 4.37.0-1.4 oem build, 2026-11-18):
+  `mstflint -d <BDF> -ocr hw query` → look at the `Flash0.WriteProtected`
+  line / `mstflint -d <BDF> -ocr hw set Flash0.WriteProtected=Disabled`
+  (idempotent; other set-values: `<Top|Bottom>,<N>-<Sectors|SubSectors>`).
+  Before relying on it check `mstflint --version` for the `mstflint(oem)`
+  marker — an EXTERNAL build silently prints NO
+  `Flash0.WriteProtected` line in `hw query` output, and `hw set` fails
+  `-E- Unknown option "set" for the "Hw" command. you can use query.`
+  (observed 4.36/4.37 external builds) → report, do not improvise.
+  WP check before a burn that writes protected zones; Enabled blocks
+  the burn (`Cannot burn device data sections, Flash is write
+  protected`).
 
 ## Flash size (per silicon)
 
